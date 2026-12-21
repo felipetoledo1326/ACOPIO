@@ -1,73 +1,59 @@
-# Acopio
+# Jornada
 
-Registro y trazabilidad de retiros de reciclaje. El equipo de terreno registra cada retiro desde el teléfono (foto, material y cantidad) **aunque no haya señal**, y el supervisor revisa todo en un calendario con el historial completo.
+Los supervisores anotan las tareas que van haciendo en el día y la jefatura las revisa.
 
-- **App de terreno** (móvil): Hoy, Nuevo registro, Pendientes.
-- **Supervisión** (escritorio): Calendario día / semana / mes con detalle, foto, historial, validar y corregir.
-- **Nada se borra**: cada corrección guarda el antes, el después y el motivo.
-- **Sin GPS**: la ubicación no se captura en la app (la empresa usa su propio sistema). El punto se elige desde la ruta del día o buscándolo.
+- **Supervisor (teléfono):** calendario del día por horas. Toca una hora para agregar una tarea; toca una tarea para editarla o borrarla. Funciona sin señal: lo anotado queda en el teléfono y se sube solo cuando vuelve la conexión.
+- **Jefatura (escritorio):** cuántas tareas anotó cada supervisor hoy, ayer y en los últimos 7 días, quién no ha anotado nada hoy, un gráfico de las últimas dos semanas y, al hacer clic en un supervisor, la lista de lo que anotó cada día.
 
-## Stack
+## Probarlo
 
-| Capa | Tecnología |
-| --- | --- |
-| App (PWA) | React 19 + Vite + TypeScript |
-| Offline | Service worker (vite-plugin-pwa / Workbox) + IndexedDB (Dexie) |
-| Servidor | Supabase: Postgres, Auth, Storage (bucket privado `fotos`) |
-
-## Empezar
-
-Requisitos: Node 20 o superior.
+Requiere Node 20 o superior.
 
 ```bash
 npm install
 npm run dev
 ```
 
-Abre la URL que muestra la consola. Desde el teléfono, en la misma red wifi, usa la dirección `http://<ip-del-pc>:5173`.
+Abre la dirección que aparece (en el teléfono, usa la dirección de red, por ejemplo `http://192.168.x.x:5173`).
 
-Sin configurar nada, la app arranca en **modo local**: carga puntos, rutas y retiros de ejemplo y guarda todo solo en ese equipo. Sirve para probar la experiencia. En *Ajustes* puedes quitar o volver a cargar los datos de ejemplo.
-
-> La cámara y la instalación como app requieren HTTPS en el teléfono. Para probar en terreno, despliega en Vercel o Cloudflare Pages (gratis) o usa un túnel HTTPS.
+Sin servidor configurado arranca en **modo demo**: trae seis supervisores y dos semanas de tareas de ejemplo, y en la pantalla de entrada eliges si entras como supervisor o como jefatura. Todo queda solo en ese navegador.
 
 ## Conectar Supabase
 
-1. Crea un proyecto en Supabase (región **São Paulo**, la más cercana a Santiago).
-2. En *SQL Editor* ejecuta, en orden:
-   - `supabase/migrations/0001_esquema.sql` (tablas, reglas de seguridad y bucket de fotos)
-   - `supabase/migrations/0002_puntos_ejemplo.sql` (opcional, puntos de prueba)
-3. Copia `.env.example` como `.env` y completa `VITE_SUPABASE_URL` y `VITE_SUPABASE_ANON_KEY` (*Project Settings › API*).
-4. Crea los usuarios en *Authentication › Users*. Por defecto quedan como `operador`; para un supervisor:
+1. Crea un proyecto en [supabase.com](https://supabase.com) (región São Paulo, la más cercana a Chile).
+2. En **SQL Editor**, ejecuta `supabase/migrations/0001_jornada.sql`. Se puede ejecutar más de una vez.
+3. En **Authentication > Users**, crea a cada persona con correo y clave.
+4. Agrega su perfil en **SQL Editor**:
    ```sql
-   update perfiles set rol = 'supervisor' where id = '<uuid del usuario>';
+   insert into perfiles (id, nombre, rol)
+   select id, 'Camila Muñoz', 'supervisor' from auth.users where email = 'camila@empresa.cl';
    ```
-5. Cada persona entra con su correo y clave en *Ajustes*.
+   Usa `'jefe'` como rol para la jefatura.
+5. Copia `.env.example` como `.env` y completa `VITE_SUPABASE_URL` y `VITE_SUPABASE_ANON_KEY` (Project Settings > API).
+6. `npm run build` genera la carpeta `dist`, que se publica en cualquier hosting estático con HTTPS (Vercel, Netlify, Cloudflare Pages).
 
-## Cómo funciona sin señal
+## Cómo está hecho
 
-1. Al guardar, el teléfono crea el registro con su propio ID y su hora, y lo guarda junto a las fotos (comprimidas a ~300 KB) en IndexedDB.
-2. La app pide al navegador almacenamiento persistente para que no borre esos datos.
-3. Cuando hay señal sube primero el archivo de la foto, después el registro y luego la fila de la foto con su huella SHA-256. Si se corta, reintenta con el mismo ID, sin duplicar.
-4. Reintenta al recuperar la red, al volver a abrir la app y cada minuto. En iPhone esto solo ocurre con la app abierta: Safari no permite sincronizar en segundo plano.
-5. El servidor fija su propia hora de recepción (`recibido_en`), que el teléfono no puede alterar.
+| Pieza | Qué usa |
+| --- | --- |
+| App | React 19 + Vite, instalable como PWA (`vite-plugin-pwa`) |
+| Sin señal | IndexedDB con Dexie; cada cambio queda marcado y se sube al volver la red |
+| Servidor | Supabase: Postgres, login y permisos por fila |
 
-## Estructura
+- `src/screens/Dia.tsx`: calendario del supervisor (crear, editar, borrar con deshacer).
+- `src/screens/Panel.tsx`: dashboard de la jefatura.
+- `src/lib/sync.ts`: subida y bajada. Subir es idempotente (mismo id = misma tarea) y nunca se pisa un cambio local que aún no sube.
+- `src/lib/ejemplo.ts`: datos del modo demo.
 
-```
-src/
-  lib/db.ts         base local (Dexie): puntos, paradas, retiros, fotos, eventos
-  lib/sync.ts       cola de subida, bajada para el supervisor, estado de conexión
-  lib/acciones.ts   guardar, validar y corregir (con historial)
-  lib/imagen.ts     compresión de fotos y huella SHA-256
-  lib/ejemplo.ts    datos de ejemplo para modo local
-  screens/          Hoy, Registro, Pendientes, Calendario, Ajustes
-  estilos.css       diseño y animaciones (respeta "reducir movimiento")
-supabase/migrations/ esquema SQL y reglas de seguridad
-```
+### Reglas en el servidor
 
-## Próximos pasos
+- Un supervisor solo ve, crea y edita sus propias tareas. La jefatura solo lee.
+- Nadie puede borrar filas: "borrar" marca la tarea como borrada.
+- Cada creación, edición, borrado o restauración queda en `tareas_historial` con la versión anterior. Solo la jefatura lo puede leer.
+- Cada tarea guarda la hora del teléfono y la hora en que la recibió el servidor, que el teléfono no puede cambiar.
 
-- Administración de puntos, rutas y usuarios desde la app (hoy se hace en Supabase).
-- Reportes mensuales exportables a Excel / PDF.
-- Cruce opcional con el sistema GPS de la empresa por camión y hora.
-- Si el equipo usa mayoritariamente iPhone, evaluar envolver la app con Capacitor o pasar a Expo para sincronizar en segundo plano.
+En iPhone, Safari no sincroniza en segundo plano: los cambios se suben al abrir la app.
+
+## Publicar en Render
+
+`render.yaml` ya está listo: sitio estático que compila con `npm run build` y publica `dist`. En Render, define `VITE_SUPABASE_URL` y `VITE_SUPABASE_ANON_KEY` en las variables de entorno del servicio. Sin ellas, el sitio queda en modo demo.

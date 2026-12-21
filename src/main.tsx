@@ -8,14 +8,15 @@ import './estilos.css'
 import App from './App'
 import { pedirAlmacenamientoPersistente } from './lib/db'
 import { cargarEjemplo } from './lib/ejemplo'
+import { cargarSesion } from './lib/sesion'
 import { supabase } from './lib/supabase'
 import { iniciarSincronizacion } from './lib/sync'
 
 registerSW({ immediate: true })
 void pedirAlmacenamientoPersistente()
-// Sin servidor se cargan puntos, rutas y retiros de ejemplo para probar la app.
-if (!supabase) void cargarEjemplo(true)
 iniciarSincronizacion()
+// Sin servidor se cargan supervisores y tareas de ejemplo para probar la app.
+void (supabase ? Promise.resolve() : cargarEjemplo()).then(cargarSesion)
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

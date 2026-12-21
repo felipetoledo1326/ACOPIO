@@ -1,85 +1,88 @@
-import { db, type Parada, type Punto, type Retiro, type Evento, uid, getAjuste, setAjuste } from './db'
-import { isoDia, lunes, sumarDias } from './fecha'
+import { db, getAjuste, setAjuste, type Persona, type Tarea } from './db'
+import { deMin, hoyISO, minutosAhora, sumarDias, deISO } from './fecha'
 
-/** Mismos IDs que supabase/migrations/0002_puntos_ejemplo.sql */
-export const PUNTOS_EJEMPLO: Punto[] = [
-  { id: '0b6f0a52-1c1e-4a39-9d55-0f1d3e8a0001', nombre: 'Punto Limpio Plaza Ñuñoa', direccion: 'Av. Irarrázaval 3550', comuna: 'Ñuñoa', materiales: ['Cartón', 'Papel', 'PET', 'Latas'] },
-  { id: '0b6f0a52-1c1e-4a39-9d55-0f1d3e8a0002', nombre: 'Campana Irarrázaval 3400', direccion: 'Av. Irarrázaval 3400', comuna: 'Ñuñoa', materiales: ['Vidrio'] },
-  { id: '0b6f0a52-1c1e-4a39-9d55-0f1d3e8a0003', nombre: 'Contenedor Villa Olímpica', direccion: 'Av. Grecia 2350', comuna: 'Ñuñoa', materiales: ['PET', 'Latas', 'Tetra'] },
-  { id: '0b6f0a52-1c1e-4a39-9d55-0f1d3e8a0004', nombre: 'Punto Limpio Estadio Nacional', direccion: 'Av. Grecia 2001', comuna: 'Ñuñoa', materiales: ['PET', 'Latas', 'Cartón'] },
-  { id: '0b6f0a52-1c1e-4a39-9d55-0f1d3e8a0005', nombre: 'Campana Macul 4800', direccion: 'Av. Macul 4800', comuna: 'Macul', materiales: ['Vidrio'] },
-  { id: '0b6f0a52-1c1e-4a39-9d55-0f1d3e8a0006', nombre: 'Punto Limpio Peñalolén', direccion: 'Av. Grecia 8735', comuna: 'Peñalolén', materiales: ['Cartón', 'Papel', 'PET'] }
+/** Personas de ejemplo para el modo demo. */
+export const PERSONAS_DEMO: Persona[] = [
+  { id: 'demo-camila', nombre: 'Camila Muñoz', rol: 'supervisor' },
+  { id: 'demo-pedro', nombre: 'Pedro Díaz', rol: 'supervisor' },
+  { id: 'demo-rodrigo', nombre: 'Rodrigo Soto', rol: 'supervisor' },
+  { id: 'demo-andrea', nombre: 'Andrea Fuentes', rol: 'supervisor' },
+  { id: 'demo-valentina', nombre: 'Valentina Rojas', rol: 'supervisor' },
+  { id: 'demo-jorge', nombre: 'Jorge Tapia', rol: 'supervisor' },
+  { id: 'demo-jefa', nombre: 'Marcela Vergara', rol: 'jefe' }
 ]
 
-export const MATERIALES = ['Cartón', 'Papel', 'PET', 'Vidrio', 'Latas', 'Tetra']
-export const INCIDENCIAS = ['Punto desbordado', 'Contenedor dañado', 'Acceso bloqueado', 'Punto vacío', 'Material contaminado', 'Otra']
+const TITULOS = [
+  'Revisión de turnos con encargados',
+  'Visita a bodega norte',
+  'Reunión con administración',
+  'Llamada con cliente',
+  'Inspección de instalaciones',
+  'Capacitación a personal nuevo',
+  'Revisión de informe semanal',
+  'Coordinación con mantención',
+  'Control de asistencia',
+  'Respuesta a reclamo de cliente',
+  'Revisión de stock de insumos',
+  'Recorrido por sector sur',
+  'Entrega de materiales a cuadrilla',
+  'Reunión de seguridad'
+]
+const NOTAS = ['', '', '', 'Todo en orden.', 'Quedó pendiente la firma del acta.', 'Avisé a mantención por portón que no cierra.', 'Faltaron dos personas, se reorganizó el turno.']
 
-/** Carga puntos, una ruta por día y retiros de ejemplo, solo la primera vez y solo en modo local. */
-export async function cargarEjemplo(conRetiros: boolean) {
-  if ((await getAjuste('ejemplo')) === 'si') return
-  const operador = await getAjuste('operador', 'J. Pérez')
-  const camion = await getAjuste('camion', 'KJ-PT 42')
-  await db.puntos.bulkPut(PUNTOS_EJEMPLO)
-
-  const inicio = lunes(new Date())
-  const paradas: Parada[] = []
-  const retiros: Retiro[] = []
-  const eventos: Evento[] = []
-  const hoy = isoDia()
-
-  for (let d = 0; d < 6; d++) {
-    const fecha = sumarDias(inicio, d)
-    const fIso = isoDia(fecha)
-    // Rota el orden de los puntos para que cada día se vea distinto.
-    const orden = PUNTOS_EJEMPLO.map((_, i) => PUNTOS_EJEMPLO[(i + d) % PUNTOS_EJEMPLO.length])
-    orden.forEach((p, i) => {
-      const parada: Parada = { id: uid(), fecha: fIso, puntoId: p.id, orden: i, operador, camion }
-      paradas.push(parada)
-      const pasado = fIso < hoy || (fIso === hoy && i < 2)
-      if (!conRetiros || !pasado) return
-      const t = new Date(fecha)
-      t.setHours(8, i * 75 + ((i * 7 + d * 11) % 20))
-      const esIncidencia = (d + i) % 7 === 3
-      const material = p.materiales[(d + i) % p.materiales.length]
-      const r: Retiro = {
-        id: uid(),
-        puntoId: p.id,
-        paradaId: parada.id,
-        tipo: esIncidencia ? 'incidencia' : 'retiro',
-        material: esIncidencia ? undefined : material,
-        cantidad: esIncidencia ? undefined : 40 + ((d * 53 + i * 97) % 580),
-        incidencia: esIncidencia ? 'Punto desbordado' : undefined,
-        unidad: 'kg',
-        operador,
-        camion,
-        capturadoEn: t.toISOString(),
-        recibidoEn: new Date(t.getTime() + 40 * 60000).toISOString(),
-        estado: esIncidencia ? 'incidencia' : fIso < hoy && (d + i) % 3 !== 0 ? 'validado' : 'por_validar',
-        version: 1,
-        sync: 'local'
-      }
-      retiros.push(r)
-      eventos.push({ id: uid(), retiroId: r.id, tipo: 'creado', detalle: 'Registrado en terreno', autor: operador, en: r.capturadoEn, sync: 'local' })
-      eventos.push({ id: uid(), retiroId: r.id, tipo: 'sincronizado', detalle: 'Foto y datos recibidos', autor: 'Servidor', en: r.recibidoEn!, sync: 'local' })
-      if (r.estado === 'validado')
-        eventos.push({ id: uid(), retiroId: r.id, tipo: 'validado', detalle: 'Validado por supervisor', autor: 'M. Rojas', en: new Date(t.getTime() + 5 * 3600000).toISOString(), sync: 'local' })
-    })
+/** Generador pseudoaleatorio con semilla: los mismos datos cada vez que se cargan en un mismo día. */
+function azar(semilla: number) {
+  let s = semilla >>> 0
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0
+    return s / 2 ** 32
   }
-
-  await db.transaction('rw', db.paradas, db.retiros, db.eventos, async () => {
-    await db.paradas.bulkPut(paradas)
-    await db.retiros.bulkPut(retiros)
-    await db.eventos.bulkPut(eventos)
-  })
-  await setAjuste('ejemplo', 'si')
 }
 
-export async function borrarEjemplo() {
-  const locales = await db.retiros.where('sync').equals('local').primaryKeys()
-  await db.transaction('rw', db.retiros, db.eventos, db.paradas, db.ajustes, async () => {
-    await db.retiros.bulkDelete(locales)
-    await db.eventos.where('sync').equals('local').delete()
-    await db.paradas.clear()
-    await db.ajustes.put({ clave: 'ejemplo', valor: 'no' })
+function tareasDe(p: Persona, fecha: string, cuantas: number, r: () => number, limite = 24 * 60): Tarea[] {
+  const out: Tarea[] = []
+  let min = 8 * 60 + Math.floor(r() * 3) * 15
+  for (let i = 0; i < cuantas; i++) {
+    const dur = 30 + Math.floor(r() * 5) * 15
+    if (min + dur > Math.min(limite, 19 * 60)) break
+    const iso = `${fecha}T${deMin(min + dur)}:00`
+    out.push({
+      id: `demo-${p.id}-${fecha}-${i}`,
+      supervisorId: p.id,
+      fecha,
+      desde: deMin(min),
+      hasta: deMin(min + dur),
+      titulo: TITULOS[Math.floor(r() * TITULOS.length)],
+      nota: NOTAS[Math.floor(r() * NOTAS.length)],
+      creadaEn: new Date(iso).toISOString(),
+      editadaEn: new Date(iso).toISOString(),
+      borrada: 0,
+      sync: 'local'
+    })
+    min += dur + 15 + Math.floor(r() * 3) * 15
+  }
+  return out
+}
+
+/** Carga (o renueva cada día) los datos de ejemplo. No toca lo que el usuario anotó. */
+export async function cargarEjemplo() {
+  const hoy = hoyISO()
+  if ((await getAjuste('demoFecha')) === hoy) return
+  await db.transaction('rw', db.tareas, db.personas, db.ajustes, async () => {
+    await db.tareas.where('id').startsWith('demo-').delete()
+    await db.personas.bulkPut(PERSONAS_DEMO)
+    const lista: Tarea[] = []
+    PERSONAS_DEMO.filter((p) => p.rol === 'supervisor').forEach((p, k) => {
+      for (let d = 13; d >= 0; d--) {
+        const fecha = sumarDias(hoy, -d)
+        const r = azar(Number(fecha.replaceAll('-', '')) * 7 + k * 101)
+        const finDeSemana = [0, 6].includes(deISO(fecha).getDay())
+        let n = finDeSemana ? 1 + Math.floor(r() * 2) : 3 + Math.floor(r() * 6)
+        if (d === 0 && p.id === 'demo-jorge') n = 0 // alguien que hoy no ha anotado nada
+        lista.push(...tareasDe(p, fecha, n, r, d === 0 ? minutosAhora() : undefined))
+      }
+    })
+    await db.tareas.bulkPut(lista)
+    await setAjuste('demoFecha', hoy)
   })
 }

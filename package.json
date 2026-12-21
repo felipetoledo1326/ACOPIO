@@ -1,9 +1,9 @@
 {
-  "name": "acopio",
+  "name": "jornada",
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Acopio: registro y trazabilidad de retiros de reciclaje, offline-first.",
+  "description": "Jornada: los supervisores anotan las tareas del día y la jefatura las revisa. Funciona sin señal.",
   "scripts": {
     "dev": "vite --host",
     "build": "vite build",
